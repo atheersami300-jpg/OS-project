@@ -1,0 +1,409 @@
+import math
+from dataclasses import dataclass, field
+from typing import List, Tuple
+
+# ---------- Colors ----------
+RESET   = "\033[0m"
+BOLD    = "\033[1m"
+CYAN    = "\033[96m"
+GREEN   = "\033[92m"
+YELLOW  = "\033[93m"
+MAGENTA = "\033[95m"
+RED     = "\033[91m"
+
+
+# ---------- Data Classes ----------
+
+@dataclass
+class Process:
+    pid: int
+    at: int
+    bt: int
+    pr: int
+    st: int = field(default=-1)   # start time
+    ct: int = field(default=0)    # completion time
+    wt: int = field(default=0)
+    tat: int = field(default=0)
+    rt: int = field(default=0)
+
+@dataclass
+class GanttBlock:
+    label: str
+    start: int
+    end: int
+
+@dataclass
+class Averages:
+    wt: float
+    tat: float
+    rt: float
+
+# ---------- Helper Printing ----------
+
+def print_welcome():
+    print(CYAN + BOLD + "-"*55)
+    print("  Operating Systems Project - Python Simulation")
+    print("  CPU Scheduling & Banker's Algorithm")
+    print("-"*55 + RESET)
+    print(MAGENTA + "Prepared by:" + RESET)
+    print("  - Tala Alotaibi / 44401285 ")
+    print("  - Rahaf Hakeem / 44458250 ")
+    print("  - Rana Faleh Aljuhani / 44456846 ")
+    print("  - Atheer Sami Althobaiti / 44453031 ")
+    print()
+    print(GREEN + "Welcome! This Python program simulates CPU scheduling")
+    print("algorithms and the Banker's Algorithm for deadlock avoidance." + RESET)
+    print()
+
+def print_gantt(blocks: List[GanttBlock]):
+    if not blocks:
+        return
+    print(CYAN + "\nGantt Chart:" + RESET)
+
+    # top bar
+    print(" ", end="")
+    for b in blocks:
+        width = max(1, b.end - b.start)
+        print("+" + "-"*width, end="")
+    print("+")
+
+    # labels
+    print(" ", end="")
+    for b in blocks:
+        width = max(1, b.end - b.start)
+        label = b.label
+        left = max(0, (width - len(label)) // 2)
+        right = max(0, width - left - len(label))
+        print("|" + " "*left + label + " "*right, end="")
+    print("|")
+
+    # bottom bar
+    print(" ", end="")
+    for b in blocks:
+        width = max(1, b.end - b.start)
+        print("+" + "-"*width, end="")
+    print("+")
+
+    # time line
+    current = blocks[0].start
+    print(" " + str(current), end="")
+    for b in blocks:
+        width = max(1, b.end - b.start)
+        print(" " * width + str(b.end), end="")
+        current = b.end
+    print("\n")
+
+def compute_averages(procs: List[Process]) -> Averages:
+    n = len(procs)
+    sw = st = sr = 0.0
+    for p in procs:
+        p.tat = p.ct - p.at
+        p.wt  = p.tat - p.bt
+        p.rt  = p.st - p.at
+        sw += p.wt
+        st += p.tat
+        sr += p.rt
+    return Averages(sw / n, st / n, sr / n)
+
+def print_table(title: str, procs: List[Process], avg: Averages):
+    procs_sorted = sorted(procs, key=lambda p: p.pid)
+    print(BOLD + f"- {title} -" + RESET)
+    header = f"{'PID':<5}{'AT':<6}{'BT':<6}{'PR':<8}{'ST':<6}{'CT':<6}{'WT':<6}{'TAT':<6}{'RT':<6}"
+    print(header)
+    print("-"*len(header))
+    for p in procs_sorted:
+        print(f"P{p.pid:<4}{p.at:<6}{p.bt:<6}{p.pr:<8}{p.st:<6}{p.ct:<6}{p.wt:<6}{p.tat:<6}{p.rt:<6}")
+    print(GREEN + f"Average WT  = {avg.wt:.2f}")
+    print(f"Average TAT = {avg.tat:.2f}")
+    print(f"Average RT  = {avg.rt:.2f}" + RESET)
+    print()
+
+# ---------- CPU Scheduling Algorithms ----------
+
+def fcfs(processes: List[Process]) -> Tuple[Averages, List[GanttBlock], List[Process]]:
+    procs = sorted([p for p in processes], key=lambda p: (p.at, p.pid))
+    time = 0
+    blocks: List[GanttBlock] = []
+
+    for p in procs:
+        if time < p.at:
+            blocks.append(GanttBlock("Idle", time, p.at))
+            time = p.at
+        p.st = time
+        time += p.bt
+        p.ct = time
+        blocks.append(GanttBlock(f"P{p.pid}", p.st, p.ct))
+
+    avg = compute_averages(procs)
+    return avg, blocks, procs
+
+def sjf_non_preemptive(processes: List[Process]) -> Tuple[Averages, List[GanttBlock], List[Process]]:
+    procs = [Process(**vars(p)) for p in processes]
+    n = len(procs)
+    done = [False] * n
+    time = 0
+    blocks: List[GanttBlock] = []
+    completed = 0
+
+    while completed < n:
+        idx = -1
+        best_bt = math.inf
+        for i in range(n):
+            if not done[i] and procs[i].at <= time:
+                if procs[i].bt < best_bt or (procs[i].bt == best_bt and procs[i].pid < procs[idx].pid if idx != -1 else True):
+                    best_bt = procs[i].bt
+                    idx = i
+        if idx == -1:
+            next_arrival = min(p.at for i, p in enumerate(procs) if not done[i])
+            blocks.append(GanttBlock("Idle", time, next_arrival))
+            time = next_arrival
+            continue
+
+        procs[idx].st = time
+        time += procs[idx].bt
+        procs[idx].ct = time
+        blocks.append(GanttBlock(f"P{procs[idx].pid}", procs[idx].st, procs[idx].ct))
+        done[idx] = True
+        completed += 1
+
+    avg = compute_averages(procs)
+    return avg, blocks, procs
+
+def priority_non_preemptive(processes: List[Process]) -> Tuple[Averages, List[GanttBlock], List[Process]]:
+    procs = [Process(**vars(p)) for p in processes]
+    n = len(procs)
+    done = [False]*n
+    time = 0
+    blocks: List[GanttBlock] = []
+    completed = 0
+
+    while completed < n:
+        idx = -1
+        best_pr = math.inf
+        for i in range(n):
+            if not done[i] and procs[i].at <= time:
+                if procs[i].pr < best_pr or (procs[i].pr == best_pr and procs[i].pid < procs[idx].pid if idx != -1 else True):
+                    best_pr = procs[i].pr
+                    idx = i
+        if idx == -1:
+            next_arrival = min(p.at for i, p in enumerate(procs) if not done[i])
+            blocks.append(GanttBlock("Idle", time, next_arrival))
+            time = next_arrival
+            continue
+
+        procs[idx].st = time
+        time += procs[idx].bt
+        procs[idx].ct = time
+        blocks.append(GanttBlock(f"P{procs[idx].pid}", procs[idx].st, procs[idx].ct))
+        done[idx] = True
+        completed += 1
+
+    avg = compute_averages(procs)
+    return avg, blocks, procs
+
+def round_robin(processes: List[Process], quantum: int) -> Tuple[Averages, List[GanttBlock], List[Process]]:
+    base = sorted([p for p in processes], key=lambda p: (p.at, p.pid))
+    n = len(base)
+    remaining = [p.bt for p in base]
+    for p in base:
+        p.st = -1
+
+    blocks: List[GanttBlock] = []
+    time = 0
+    completed = 0
+    q: List[int] = []
+    nxt = 0  # index of next arriving process
+
+    def add_arrivals(current_time: int):
+        nonlocal nxt
+        while nxt < n and base[nxt].at <= current_time:
+            q.append(nxt)
+            nxt += 1
+
+    if nxt < n and time < base[nxt].at:
+        blocks.append(GanttBlock("Idle", time, base[nxt].at))
+        time = base[nxt].at
+    add_arrivals(time)
+
+    while completed < n:
+        if not q:
+            if nxt < n:
+                blocks.append(GanttBlock("Idle", time, base[nxt].at))
+                time = base[nxt].at
+                add_arrivals(time)
+                continue
+            else:
+                break
+
+        idx = q.pop(0)
+        if base[idx].st == -1:
+            base[idx].st = time
+
+        slice_time = min(quantum, remaining[idx])
+        start = time
+        time += slice_time
+        remaining[idx] -= slice_time
+        blocks.append(GanttBlock(f"P{base[idx].pid}", start, time))
+        add_arrivals(time)
+
+        if remaining[idx] == 0:
+            base[idx].ct = time
+            completed += 1
+        else:
+            q.append(idx)
+
+    avg = compute_averages(base)
+    return avg, blocks, base
+
+def compare_algorithms(avgs: List[Tuple[str, Averages]]):
+    print(BOLD + " Algorithms Comparison " + RESET)
+    names = [name for name, _ in avgs]
+    values = [a for _, a in avgs]
+
+    min_wt  = min(a.wt for a in values)
+    min_tat = min(a.tat for a in values)
+    min_rt  = min(a.rt for a in values)
+
+    print(f"{'Algorithm':<12}{'Avg WT':<12}{'Avg TAT':<12}{'Avg RT':<12}")
+    print("-"*48)
+
+    for name, a in avgs:
+        def col(val, best):
+            return GREEN + f"{val:<12.2f}" + RESET if abs(val - best) < 1e-6 else f"{val:<12.2f}"
+
+        print(f"{name:<12}{col(a.wt, min_wt)}{col(a.tat, min_tat)}{col(a.rt, min_rt)}")
+    print(GREEN + "\nGreen numbers are the best smallest averages." + RESET)
+    print()
+
+# ---------- Input wrapper for CPU part ----------
+
+def cpu_scheduling_part():
+    print(YELLOW + "\nPart 1: CPU Scheduling Simulation" + RESET)
+    n = int(input("Enter number of processes: "))
+    processes: List[Process] = []
+
+    print(CYAN + "\nEnter process data (ArrivalTime BurstTime Priority) for each process:" + RESET)
+    for i in range(1, n+1):
+        at, bt, pr = map(int, input(f"P{i} (AT BT PR): ").split())
+        processes.append(Process(pid=i, at=at, bt=bt, pr=pr))
+
+    quantum = int(input("\nEnter time quantum for Round Robin: "))
+
+    # Run algorithms
+    a_fcfs, g_fcfs, p_fcfs = fcfs(processes)
+    print_gantt(g_fcfs)
+    print_table("FCFS", p_fcfs, a_fcfs)
+
+    a_sjf, g_sjf, p_sjf = sjf_non_preemptive(processes)
+    print_gantt(g_sjf)
+    print_table("SJF (Non-preemptive)", p_sjf, a_sjf)
+
+    a_pr, g_pr, p_pr = priority_non_preemptive(processes)
+    print_gantt(g_pr)
+    print_table("Priority (Non-preemptive)", p_pr, a_pr)
+
+    a_rr, g_rr, p_rr = round_robin(processes, quantum)
+    print_gantt(g_rr)
+    print_table(f"Round Robin (q={quantum})", p_rr, a_rr)
+
+    compare_algorithms([
+        ("FCFS", a_fcfs),
+        ("SJF", a_sjf),
+        ("Priority", a_pr),
+        ("RR", a_rr)
+    ])
+
+# ---------- Banker's Algorithm ----------
+
+def bankers_part():
+    print(YELLOW + "\nPart 2: Banker's Algorithm Simulation" + RESET)
+
+    n = int(input("Enter number of processes: "))
+    m = int(input("Enter number of resource types: "))
+
+    total = [0]*m
+    print(CYAN + "\nEnter total instances for each resource type R1..Rm:" + RESET)
+    for j in range(m):
+        total[j] = int(input(f"Total instances of R{j+1}: "))
+
+    maxm = [[0]*m for _ in range(n)]
+    alloc = [[0]*m for _ in range(n)]
+
+    print(CYAN + "\nEnter MAX matrix (maximum demand of each process):" + RESET)
+    for i in range(n):
+        row = list(map(int, input(f"Max for P{i} ({m} values): ").split()))
+        maxm[i] = row
+
+    print(CYAN + "\nEnter ALLOCATION matrix (current allocation for each process):" + RESET)
+    for i in range(n):
+        row = list(map(int, input(f"Alloc for P{i} ({m} values): ").split()))
+        alloc[i] = row
+
+    # Compute Available automatically
+    available = [0]*m
+    for j in range(m):
+        sum_alloc = sum(alloc[i][j] for i in range(n))
+        available[j] = total[j] - sum_alloc
+
+    need = [[maxm[i][j] - alloc[i][j] for j in range(m)] for i in range(n)]
+
+    print(MAGENTA + "\nComputed AVAILABLE vector (Total - Allocation):" + RESET)
+    for j in range(m):
+        print(f"R{j+1} = {available[j]}", end=" ")
+    print()
+
+    print(CYAN + "\nNEED matrix (Max - Allocation):" + RESET)
+    for i in range(n):
+        print(f"P{i}: ", end="")
+        for j in range(m):
+            print(f"{need[i][j]:3d}", end=" ")
+        print()
+    print()
+
+    work = available[:]
+    finish = [False]*n
+    safe_seq: List[int] = []
+
+    while True:
+        found = False
+        for i in range(n):
+            if not finish[i]:
+                if all(need[i][j] <= work[j] for j in range(m)):
+                     for j in range(m):
+                        work[j] += alloc[i][j]
+                     finish[i] = True
+                     safe_seq.append(i)
+                     found = True
+        if not found:
+            break
+
+    if all(finish):
+        print(GREEN + "The system is in a SAFE state." + RESET)
+        seq_str = " -> ".join(f"P{i}" for i in safe_seq)
+        print(GREEN + f"Safe sequence: <{seq_str}>" + RESET)
+    else:
+        print(RED + "The system is in an UNSAFE state (no safe sequence)." + RESET)
+    print()
+
+# ---------- Main ----------
+
+def main():
+    print_welcome()
+    while True:
+        print(BOLD + "Main Menu" + RESET)
+        print(" 1- CPU Scheduling Simulation")
+        print(" 2- Banker's Algorithm Simulation")
+        print(" 0- Exit")
+        choice = input("Enter your choice: ").strip()
+        if choice == "1":
+            cpu_scheduling_part()
+        elif choice == "2":
+            bankers_part()
+        elif choice == "0":
+            print(GREEN + "\nThank you. Goodbye!" + RESET)
+            break
+        else:
+            print(RED + "Invalid choice, please try again.\n" + RESET)
+
+if __name__ == "__main__":
+    main()
