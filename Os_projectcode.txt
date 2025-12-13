@@ -374,9 +374,10 @@ def bankers_part():
                      finish[i] = True
                      safe_seq.append(i)
                      found = True
+                     print(f"Need(P{i}) <= Available (work) â New Available (work): {work}")
         if not found:
             break
-
+    print(GREEN + f"\nFinal value of Available (work): {work}" + RESET)        
     if all(finish):
         print(GREEN + "The system is in a SAFE state." + RESET)
         seq_str = " -> ".join(f"P{i}" for i in safe_seq)
